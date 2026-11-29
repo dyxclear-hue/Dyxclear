@@ -25,10 +25,12 @@ export interface ActivePageInfo {
 }
 
 const CLEAN_CHROME_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome || '132.0.0.0'} Safari/537.36`;
 
 const GOOGLE_AUTH_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
+
+const GOOGLE_AUTH_REGEX = /^https:\/\/(accounts|myaccount)\.(google|youtube)\./i;
 
 const configuredSessions = new WeakSet<Session>();
 
@@ -40,7 +42,7 @@ function configureSessionHeaders(ses: Session): void {
 
   ses.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = { ...details.requestHeaders };
-    const isGoogleAuth = /^https:\/\/accounts\.(google|youtube)\.com\//i.test(details.url);
+    const isGoogleAuth = GOOGLE_AUTH_REGEX.test(details.url);
 
     if (isGoogleAuth) {
       headers['User-Agent'] = GOOGLE_AUTH_UA;
@@ -117,13 +119,28 @@ export class ViewManager {
 
     view.webContents.setUserAgent(CLEAN_CHROME_UA);
 
+    const applyUaForUrl = (wc: Electron.WebContents, url: string) => {
+      if (GOOGLE_AUTH_REGEX.test(url)) {
+        wc.setUserAgent(GOOGLE_AUTH_UA);
+      } else {
+        wc.setUserAgent(CLEAN_CHROME_UA);
+      }
+    };
+
+    view.webContents.on('will-navigate', (_, url) => {
+      applyUaForUrl(view.webContents, url);
+    });
+
     view.webContents.on('did-start-navigation', (_, url, isInPlace, isMainFrame) => {
       if (!isMainFrame || isInPlace) return;
-      if (/^https:\/\/accounts\.(google|youtube)\.com\//i.test(url)) {
-        view.webContents.setUserAgent(GOOGLE_AUTH_UA);
-      } else {
-        view.webContents.setUserAgent(CLEAN_CHROME_UA);
-      }
+      applyUaForUrl(view.webContents, url);
+    });
+
+    view.webContents.on('did-create-window', (childWin, details) => {
+      applyUaForUrl(childWin.webContents, details.url);
+      childWin.webContents.on('will-navigate', (_, url) => {
+        applyUaForUrl(childWin.webContents, url);
+      });
     });
 
     // Handle OAuth popups (Google, X, GitHub login) cleanly in a child window sharing the same session
