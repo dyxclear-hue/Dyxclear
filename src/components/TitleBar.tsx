@@ -208,7 +208,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <button
           onClick={() => window.omnihub.windowControl('close')}
           className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-red-500/80 transition"
-          title="关闭"
+          title="缩小到右下角托盘"
         >
           <X className="w-3.5 h-3.5" />
         </button>

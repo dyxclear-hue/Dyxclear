@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
+import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, net, protocol } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -26,10 +26,80 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
 let store: AppStore;
 let viewManager: ViewManager;
 let appDock: AppDockManager;
 let desktopAgent: DesktopAgent;
+
+function createTrayIcon(): Electron.NativeImage {
+  // Generate a crisp 32x32 BGRA bitmap icon (sleek dark circle with bright cyan-indigo ring)
+  const size = 32;
+  const buf = Buffer.alloc(size * size * 4);
+  const cx = 15.5;
+  const cy = 15.5;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const idx = (y * size + x) * 4;
+      if (dist <= 14) {
+        if (dist >= 9.5 && dist <= 13) {
+          // Bright indigo-cyan gradient ring (BGRA)
+          const t = x / size;
+          buf[idx] = Math.round(248 - t * 20);     // B
+          buf[idx + 1] = Math.round(189 - t * 55); // G
+          buf[idx + 2] = Math.round(56 + t * 130); // R
+          buf[idx + 3] = 255;                      // A
+        } else if (dist <= 5) {
+          // Crisp white center dot
+          buf[idx] = 255;
+          buf[idx + 1] = 255;
+          buf[idx + 2] = 255;
+          buf[idx + 3] = 255;
+        } else {
+          // Deep zinc dark fill
+          buf[idx] = 20;
+          buf[idx + 1] = 16;
+          buf[idx + 2] = 16;
+          buf[idx + 3] = 255;
+        }
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size });
+}
+
+function setupTray(): void {
+  if (tray) return;
+  tray = new Tray(createTrayIcon());
+  tray.setToolTip('Dyxclear');
+
+  const showMainWindow = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  };
+
+  const menu = Menu.buildFromTemplate([
+    { label: '显示 Dyxclear', click: showMainWindow },
+    { type: 'separator' },
+    {
+      label: '退出 Dyxclear',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+
+  tray.setContextMenu(menu);
+  tray.on('click', showMainWindow);
+  tray.on('double-click', showMainWindow);
+}
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -115,6 +185,27 @@ function createWindow() {
     mainWindow?.show();
     mainWindow?.focus();
   });
+
+  // Clicking X minimizes to Windows System Tray instead of quitting
+  mainWindow.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+}
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
 }
 
 app.whenReady().then(() => {
@@ -135,18 +226,29 @@ app.whenReady().then(() => {
 
   registerIpcHandlers();
   createWindow();
+  setupTray();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else {
+      mainWindow?.show();
+      mainWindow?.focus();
+    }
   });
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
+  viewManager?.exitVideoPiP().catch(() => {});
   appDock?.releaseAll().catch(() => {});
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (isQuitting && process.platform !== 'darwin') app.quit();
 });
 
 function registerIpcHandlers() {
@@ -317,7 +419,7 @@ function registerIpcHandlers() {
       if (mainWindow.isMaximized()) mainWindow.unmaximize();
       else mainWindow.maximize();
     } else if (action === 'close') {
-      mainWindow.close();
+      mainWindow.hide();
     }
   });
 
