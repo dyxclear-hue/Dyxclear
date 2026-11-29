@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Build & Release outputs
+dist/
+dist-electron/
+release/
+
+# Local runtime user data & login sessions (NEVER commit!)
+apps/
+*.log
+.DS_Store
+Thumbs.db
