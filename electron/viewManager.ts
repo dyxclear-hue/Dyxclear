@@ -24,16 +24,13 @@ export interface ActivePageInfo {
   isLoading: boolean;
 }
 
-const CHROME_FULL_VERSION = process.versions.chrome || '132.0.6834.210';
-const CHROME_MAJOR = CHROME_FULL_VERSION.split('.')[0] || '132';
-
 const CLEAN_CHROME_UA =
-  `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
+  `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome || '132.0.0.0'} Safari/537.36`;
 
-const CHROME_SEC_CH_UA =
-  `"Not A(Brand";v="8", "Chromium";v="${CHROME_MAJOR}", "Google Chrome";v="${CHROME_MAJOR}"`;
-const CHROME_SEC_CH_UA_FULL =
-  `"Not A(Brand";v="8.0.0.0", "Chromium";v="${CHROME_FULL_VERSION}", "Google Chrome";v="${CHROME_FULL_VERSION}"`;
+const GOOGLE_AUTH_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
+
+const GOOGLE_AUTH_REGEX = /^https:\/\/(accounts|myaccount)\.(google|youtube)\./i;
 
 const configuredSessions = new WeakSet<Session>();
 
@@ -45,21 +42,17 @@ function configureSessionHeaders(ses: Session): void {
 
   ses.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = { ...details.requestHeaders };
+    const isGoogleAuth = GOOGLE_AUTH_REGEX.test(details.url);
 
-    // Always send 100% consistent Google Chrome UA & Client Hints matching the real Chromium engine
-    headers['User-Agent'] = CLEAN_CHROME_UA;
-
-    for (const key of Object.keys(headers)) {
-      const lower = key.toLowerCase();
-      if (lower === 'sec-ch-ua') {
-        headers[key] = CHROME_SEC_CH_UA;
-      } else if (lower === 'sec-ch-ua-full-version-list') {
-        headers[key] = CHROME_SEC_CH_UA_FULL;
-      } else if (lower === 'sec-ch-ua-platform') {
-        headers[key] = '"Windows"';
-      } else if (lower === 'sec-ch-ua-mobile') {
-        headers[key] = '?0';
+    if (isGoogleAuth) {
+      headers['User-Agent'] = GOOGLE_AUTH_UA;
+      for (const key of Object.keys(headers)) {
+        if (/^sec-ch-ua/i.test(key)) {
+          delete headers[key];
+        }
       }
+    } else if (headers['User-Agent']?.includes('Electron')) {
+      headers['User-Agent'] = CLEAN_CHROME_UA;
     }
 
     callback({ requestHeaders: headers });
@@ -163,8 +156,28 @@ export class ViewManager {
 
     view.webContents.setUserAgent(CLEAN_CHROME_UA);
 
-    view.webContents.on('did-create-window', (childWin) => {
-      childWin.webContents.setUserAgent(CLEAN_CHROME_UA);
+    const applyUaForUrl = (wc: Electron.WebContents, url: string) => {
+      if (GOOGLE_AUTH_REGEX.test(url)) {
+        wc.setUserAgent(GOOGLE_AUTH_UA);
+      } else {
+        wc.setUserAgent(CLEAN_CHROME_UA);
+      }
+    };
+
+    view.webContents.on('will-navigate', (_, url) => {
+      applyUaForUrl(view.webContents, url);
+    });
+
+    view.webContents.on('did-start-navigation', (_, url, isInPlace, isMainFrame) => {
+      if (!isMainFrame || isInPlace) return;
+      applyUaForUrl(view.webContents, url);
+    });
+
+    view.webContents.on('did-create-window', (childWin, details) => {
+      applyUaForUrl(childWin.webContents, details.url);
+      childWin.webContents.on('will-navigate', (_, url) => {
+        applyUaForUrl(childWin.webContents, url);
+      });
     });
 
     // Handle OAuth popups (Google, X, GitHub login) cleanly in a child window sharing the same session

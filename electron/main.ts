@@ -110,17 +110,18 @@ function setupTray(): void {
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
 app.setName('Dyxclear');
-const chromeMajor = (process.versions.chrome || '132.0.0.0').split('.')[0] || '132';
-app.userAgentFallback = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor}.0.0.0 Safari/537.36`;
+app.userAgentFallback =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-// Low-memory & gaming-friendly Chromium flags (reduces RAM & background CPU while gaming)
-app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
-app.commandLine.appendSwitch('process-per-site');
+// Safe memory optimizations (keep process isolation intact for Google Sign-In)
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
 app.commandLine.appendSwitch('disk-cache-size', String(64 * 1024 * 1024));
 app.commandLine.appendSwitch('enable-features', 'QuickIntensiveWakeUpThrottlingAfterLoading');
-app.commandLine.appendSwitch('disable-features', 'WebAuthenticationConditionalUI');
-app.commandLine.appendSwitch('disable-background-networking');
+// Stop Windows Security Center Passkey popup when focusing login inputs
+app.commandLine.appendSwitch(
+  'disable-features',
+  'WebAuthenticationUseNativeWinApi,WebAuthenticationConditionalUI'
+);
 
 function computeStageRect(layout: Partial<LayoutMetrics>): StageDipRect {
   const [winW, winH] = mainWindow ? mainWindow.getContentSize() : [1420, 880];
