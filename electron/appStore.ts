@@ -154,16 +154,35 @@ export function getAppInstallDir(appId: string): string {
   return path.join(getAppsRootDir(), appId);
 }
 
-export function getSharedSessionDir(): string {
-  const dir = path.join(getAppsRootDir(), '_shared', 'session');
+export function getSessionsRootDir(): string {
+  // Always store login cookies/sessions in userData (%APPDATA%\Dyxclear\sessions)
+  // so reinstalling or upgrading the app NEVER wipes the user's logged-in accounts!
+  const dir = path.join(app.getPath('userData'), 'sessions');
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
   return dir;
 }
 
+export function getSharedSessionDir(): string {
+  const dir = path.join(getSessionsRootDir(), 'shared');
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+    // One-time migration from legacy install-dir apps/_shared/session if present
+    try {
+      const legacyDir = path.join(getAppsRootDir(), '_shared', 'session');
+      if (fs.existsSync(legacyDir) && fs.readdirSync(legacyDir).length > 0) {
+        fs.cpSync(legacyDir, dir, { recursive: true });
+      }
+    } catch {
+      // ignore migration errors
+    }
+  }
+  return dir;
+}
+
 export function getAppSessionDir(appId: string): string {
-  const dir = path.join(getAppInstallDir(appId), 'session');
+  const dir = path.join(getSessionsRootDir(), 'isolated', appId);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }

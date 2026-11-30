@@ -110,10 +110,11 @@ function setupTray(): void {
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
 app.setName('Dyxclear');
-app.userAgentFallback =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const chromeMajor = (process.versions.chrome || '132.0.0.0').split('.')[0] || '132';
+app.userAgentFallback = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor}.0.0.0 Safari/537.36`;
 
 // Low-memory & gaming-friendly Chromium flags (reduces RAM & background CPU while gaming)
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 app.commandLine.appendSwitch('process-per-site');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
 app.commandLine.appendSwitch('disk-cache-size', String(64 * 1024 * 1024));
