@@ -63,12 +63,16 @@ export class ViewManager {
   private mainWindow: BrowserWindow;
   private views = new Map<string, WebContentsView>();
   private attachedIds = new Set<string>();
+  private lastActiveAt = new Map<string, number>();
+  private hibernatedUrls = new Map<string, string>();
+  private hibernationTimer: NodeJS.Timeout | null = null;
   private pipState: {
     itemId: string;
     win: BrowserWindow;
     cssKey: string;
   } | null = null;
   private htmlFullscreenItemId: string | null = null;
+  private lastItems: HubItem[] = [];
   private layout: LayoutMetrics = {
     sidebarWidth: 68,
     sidebarPosition: 'left',
@@ -82,11 +86,43 @@ export class ViewManager {
     focusedPane: 'primary',
   };
 
+  // Auto-hibernate non-visible, non-audible background tabs after 3 minutes of inactivity
+  private static readonly IDLE_HIBERNATE_MS = 3 * 60 * 1000;
+
   constructor(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
     this.mainWindow.on('resize', () => this.syncBounds());
     this.mainWindow.on('maximize', () => setTimeout(() => this.syncBounds(), 50));
     this.mainWindow.on('unmaximize', () => setTimeout(() => this.syncBounds(), 50));
+    this.mainWindow.on('show', () => {
+      if (this.lastItems.length > 0) {
+        this.updateLayout({}, this.lastItems);
+      }
+    });
+    this.mainWindow.on('restore', () => {
+      if (this.lastItems.length > 0) {
+        this.updateLayout({}, this.lastItems);
+      }
+    });
+    this.mainWindow.on('hide', () => {
+      // When minimized to tray, hibernate non-audible, non-PiP tabs after 30s to save RAM
+      setTimeout(() => {
+        if (!this.mainWindow.isDestroyed() && !this.mainWindow.isVisible()) {
+          this.hibernateInactiveViews(true);
+        }
+      }, 30 * 1000);
+    });
+
+    // Periodic background memory cleanup (every 60s)
+    this.hibernationTimer = setInterval(() => {
+      this.hibernateInactiveViews(false);
+    }, 60 * 1000);
+    this.mainWindow.on('closed', () => {
+      if (this.hibernationTimer) {
+        clearInterval(this.hibernationTimer);
+        this.hibernationTimer = null;
+      }
+    });
   }
 
   private getSessionForItem(item: HubItem): Session {
@@ -114,6 +150,7 @@ export class ViewManager {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        backgroundThrottling: true,
       },
     });
 
@@ -217,8 +254,12 @@ export class ViewManager {
       }
     });
 
-    view.webContents.loadURL(item.target).catch((err) => {
-      console.error(`[ViewManager] Failed to load ${item.target}:`, err);
+    const initialUrl = this.hibernatedUrls.get(item.id) || item.target;
+    this.hibernatedUrls.delete(item.id);
+    this.lastActiveAt.set(item.id, Date.now());
+
+    view.webContents.loadURL(initialUrl).catch((err) => {
+      console.error(`[ViewManager] Failed to load ${initialUrl}:`, err);
     });
 
     this.views.set(item.id, view);
@@ -226,6 +267,7 @@ export class ViewManager {
   }
 
   updateLayout(partial: Partial<LayoutMetrics>, items: HubItem[]): void {
+    this.lastItems = items;
     this.layout = { ...this.layout, ...partial };
 
     if (!this.layout.showHome && !this.layout.overlayOpen) {
@@ -287,6 +329,11 @@ export class ViewManager {
     }
 
     if (visibleIds.size === 0) return;
+
+    const now = Date.now();
+    for (const id of visibleIds) {
+      this.lastActiveAt.set(id, now);
+    }
 
     const [winWidth, winHeight] = this.mainWindow.getContentSize();
 
@@ -671,7 +718,103 @@ export class ViewManager {
       }
     });
 
+    // Gaming optimization: immediately hibernate all other non-visible, non-audible background tabs
+    // so only this PiP video stays in RAM while playing games
+    this.hibernateInactiveViews(true);
+
     return { ok: true, mode: 'pip' };
+  }
+
+  /**
+   * Hibernates non-visible, non-PiP, non-audible background views to immediately free Chromium RAM & GPU memory.
+   * Saves each tab's current URL so clicking it again seamlessly restores the exact page.
+   */
+  hibernateInactiveViews(immediate = false): number {
+    const now = Date.now();
+    const isMainHidden =
+      this.mainWindow.isDestroyed() ||
+      !this.mainWindow.isVisible() ||
+      this.mainWindow.isMinimized();
+    let freed = 0;
+
+    for (const [id, view] of Array.from(this.views.entries())) {
+      // Never hibernate the active PiP video
+      if (this.pipState?.itemId === id) continue;
+
+      // Never hibernate a currently visible view while mainWindow is visible
+      const isVisibleOnScreen = !isMainHidden && this.attachedIds.has(id);
+      if (isVisibleOnScreen) {
+        this.lastActiveAt.set(id, now);
+        continue;
+      }
+
+      // Never hibernate a tab that is actively playing audio (e.g. background music/video)
+      try {
+        if (!view.webContents.isDestroyed() && view.webContents.isCurrentlyAudible()) {
+          this.lastActiveAt.set(id, now);
+          continue;
+        }
+      } catch {
+        // ignore
+      }
+
+      const lastActive = this.lastActiveAt.get(id) ?? 0;
+      if (!immediate && now - lastActive < ViewManager.IDLE_HIBERNATE_MS) {
+        continue;
+      }
+
+      // Save current URL for seamless restoration next time user clicks this tab
+      try {
+        if (!view.webContents.isDestroyed()) {
+          const currentUrl = view.webContents.getURL();
+          if (currentUrl && /^https?:\/\//i.test(currentUrl)) {
+            this.hibernatedUrls.set(id, currentUrl);
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      if (this.attachedIds.has(id)) {
+        try {
+          this.mainWindow.contentView.removeChildView(view);
+        } catch {
+          // ignore
+        }
+        this.attachedIds.delete(id);
+      }
+
+      try {
+        if (!view.webContents.isDestroyed()) {
+          view.webContents.close();
+        }
+      } catch {
+        // ignore
+      }
+      this.views.delete(id);
+      this.lastActiveAt.delete(id);
+      freed++;
+    }
+
+    return freed;
+  }
+
+  /**
+   * One-click memory cleanup: hibernates all inactive/non-audible tabs and clears HTTP cache
+   * (preserves cookies & login sessions!).
+   */
+  async purgeMemory(): Promise<{ freedTabs: number; activeTabs: number }> {
+    const freedTabs = this.hibernateInactiveViews(true);
+    try {
+      const sharedSes = session.fromPath(getSharedSessionDir());
+      await sharedSes.clearCache();
+    } catch {
+      // ignore
+    }
+    return {
+      freedTabs,
+      activeTabs: this.views.size,
+    };
   }
 
   openExternal(itemId: string): void {
@@ -682,6 +825,8 @@ export class ViewManager {
   }
 
   destroyView(itemId: string): void {
+    this.hibernatedUrls.delete(itemId);
+    this.lastActiveAt.delete(itemId);
     const view = this.views.get(itemId);
     if (!view) return;
     if (this.attachedIds.has(itemId)) {

@@ -145,36 +145,48 @@ export default function App() {
     }
   };
 
+  const handlePurgeMemory = async () => {
+    const res = await window.omnihub.purgeMemory();
+    if (res.freedTabs > 0) {
+      showToast(`已休眠 ${res.freedTabs} 个后台标签并清理缓存`);
+    } else {
+      showToast('已清理缓存，当前无多余后台标签');
+    }
+  };
+
   const wallpaper = settings?.wallpaper;
   const presetBg =
     WALLPAPER_PRESETS.find((p) => p.id === wallpaper?.presetId)?.background ||
     WALLPAPER_PRESETS[0].background;
+  const showBackdrop = showHome || storeModalOpen || addModalOpen || settingsModalOpen;
 
   return (
     <div className="relative w-screen h-screen overflow-hidden flex flex-col bg-zinc-950 text-zinc-100">
-      {/* Custom Background Layer */}
-      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
-        {wallpaper?.mode === 'image' && wallpaper.imagePath ? (
+      {/* Custom Background Layer (only rendered on Home/Modals to save GPU while watching video & gaming) */}
+      {showBackdrop && (
+        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+          {wallpaper?.mode === 'image' && wallpaper.imagePath ? (
+            <div
+              className="w-full h-full bg-cover bg-center scale-105 transition-all duration-300"
+              style={{
+                backgroundImage: `url("${wallpaper.imagePath}")`,
+                filter: `blur(${wallpaper.blur}px)`,
+              }}
+            />
+          ) : (
+            <div
+              className="w-full h-full transition-all duration-300"
+              style={{ background: presetBg }}
+            />
+          )}
           <div
-            className="w-full h-full bg-cover bg-center scale-105 transition-all duration-300"
+            className="absolute inset-0 transition-opacity duration-300"
             style={{
-              backgroundImage: `url("${wallpaper.imagePath}")`,
-              filter: `blur(${wallpaper.blur}px)`,
+              backgroundColor: `rgba(9, 9, 11, ${(wallpaper?.dim ?? 40) / 100})`,
             }}
           />
-        ) : (
-          <div
-            className="w-full h-full transition-all duration-300"
-            style={{ background: presetBg }}
-          />
-        )}
-        <div
-          className="absolute inset-0 transition-opacity duration-300"
-          style={{
-            backgroundColor: `rgba(9, 9, 11, ${(wallpaper?.dim ?? 40) / 100})`,
-          }}
-        />
-      </div>
+        </div>
+      )}
 
       {/* Top Frameless TitleBar */}
       <TitleBar
@@ -208,6 +220,7 @@ export default function App() {
         onOpenExternal={() => {
           if (focusedItemId) window.omnihub.openExternal(focusedItemId);
         }}
+        onPurgeMemory={handlePurgeMemory}
       />
 
       {/* Main Content Area */}

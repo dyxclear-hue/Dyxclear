@@ -141,6 +141,7 @@ declare global {
         itemId: string
       ) => Promise<{ ok: boolean; mode?: 'pip' | 'exited'; error?: string }>;
       openExternal: (itemId: string) => Promise<void>;
+      purgeMemory: () => Promise<{ freedTabs: number; activeTabs: number }>;
       windowControl: (action: 'minimize' | 'maximize' | 'close') => Promise<void>;
       fetchProviderModels: (
         baseUrl: string,

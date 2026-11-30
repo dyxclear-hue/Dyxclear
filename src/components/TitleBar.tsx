@@ -10,6 +10,7 @@ import {
   RotateCw,
   Square,
   X,
+  Zap,
 } from 'lucide-react';
 import { ActivePageInfo, HubItem } from '../types';
 
@@ -27,6 +28,7 @@ interface TitleBarProps {
   onTogglePiP: () => void;
   onPopOutMini: () => void;
   onOpenExternal: () => void;
+  onPurgeMemory: () => void;
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
@@ -43,6 +45,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onTogglePiP,
   onPopOutMini,
   onOpenExternal,
+  onPurgeMemory,
 }) => {
   const [address, setAddress] = useState('');
   const [editingAddress, setEditingAddress] = useState(false);
@@ -188,6 +191,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             </button>
           </>
         )}
+
+        <button
+          onClick={onPurgeMemory}
+          className="p-1.5 rounded-lg text-zinc-400 hover:text-emerald-300 hover:bg-white/10 transition"
+          title="清理后台内存（休眠闲置网页并清理缓存，不影响登录状态）"
+        >
+          <Zap className="w-3.5 h-3.5" />
+        </button>
 
         <div className="w-px h-4 bg-white/10 mx-2" />
 

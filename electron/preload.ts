@@ -63,6 +63,8 @@ const api = {
     ipcRenderer.invoke('view:pip', itemId),
   openExternal: (itemId: string): Promise<void> =>
     ipcRenderer.invoke('view:open-external', itemId),
+  purgeMemory: (): Promise<{ freedTabs: number; activeTabs: number }> =>
+    ipcRenderer.invoke('view:purge-memory'),
 
   // Window Controls
   windowControl: (action: 'minimize' | 'maximize' | 'close'): Promise<void> =>

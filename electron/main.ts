@@ -86,6 +86,12 @@ function setupTray(): void {
 
   const menu = Menu.buildFromTemplate([
     { label: '显示 Dyxclear', click: showMainWindow },
+    {
+      label: '清理后台内存',
+      click: () => {
+        viewManager?.purgeMemory().catch(() => {});
+      },
+    },
     { type: 'separator' },
     {
       label: '退出 Dyxclear',
@@ -106,6 +112,13 @@ const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 app.setName('Dyxclear');
 app.userAgentFallback =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+// Low-memory & gaming-friendly Chromium flags (reduces RAM & background CPU while gaming)
+app.commandLine.appendSwitch('process-per-site');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
+app.commandLine.appendSwitch('disk-cache-size', String(64 * 1024 * 1024));
+app.commandLine.appendSwitch('enable-features', 'QuickIntensiveWakeUpThrottlingAfterLoading');
+app.commandLine.appendSwitch('disable-background-networking');
 
 function computeStageRect(layout: Partial<LayoutMetrics>): StageDipRect {
   const [winW, winH] = mainWindow ? mainWindow.getContentSize() : [1420, 880];
@@ -145,6 +158,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      backgroundThrottling: true,
     },
   });
 
@@ -410,6 +424,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle('view:open-external', (_, itemId: string) => {
     viewManager.openExternal(itemId);
+  });
+
+  ipcMain.handle('view:purge-memory', async () => {
+    return viewManager.purgeMemory();
   });
 
   ipcMain.handle('window:control', (_, action: 'minimize' | 'maximize' | 'close') => {
