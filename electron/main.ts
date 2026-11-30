@@ -119,6 +119,7 @@ app.commandLine.appendSwitch('process-per-site');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
 app.commandLine.appendSwitch('disk-cache-size', String(64 * 1024 * 1024));
 app.commandLine.appendSwitch('enable-features', 'QuickIntensiveWakeUpThrottlingAfterLoading');
+app.commandLine.appendSwitch('disable-features', 'WebAuthenticationConditionalUI');
 app.commandLine.appendSwitch('disable-background-networking');
 
 function computeStageRect(layout: Partial<LayoutMetrics>): StageDipRect {
